@@ -281,3 +281,154 @@ La base sigue aplicando estas reglas por detrás, y como los datos siguen en tab
 > En los tres casos el JSON se guarda en binario **OSON**. En el ejemplo, `@unnest` sube los campos de un objeto anidado al nivel del objeto padre (por eso `speaker` aparece junto a `room` y no dentro de otro objeto), y `@insert`, `@update` y `@delete` indican qué partes del documento se pueden modificar; lo que no las tiene queda de solo lectura.
 >
 > Para verificar en la documentación de Oracle: el audio dice que JSON llegó en **12c** y la diapositiva dice **JSON Data Type since 21c**. Probablemente ambas cosas son ciertas: en 12c se podía guardar JSON como texto y validarlo, y el tipo de dato nativo `JSON` llegó en 21c. Las duality views aparecieron en la versión 23ai. También confirma el ejemplo de seguridad: en el código, `@delete @insert @update` está sobre `attendee_sessions`, así que lo más probable es que permita a Jill agregar o quitar sesiones de su agenda, más que editar sus propios datos personales.
+
+---
+
+# Graphs in Oracle AI Database 26ai.
+
+Relacionado: [[#Oracle AI Database 26ai Converged Value.]]
+
+**Conceptos clave.**
+`Graph`, `Property graph`, `Vertices`, `Edges`, `Directed edge`, `Undirected edge`, `Properties`, `GRAPH_TABLE`, `MATCH`, `WHERE`, `COLUMNS`, `IS`, `Multi-hop query`, `ONE ROW PER STEP`, `VERTEX_ID`, `EDGE_ID`.
+
+> [!tip] Explicación inicial con IA.
+> Piensa en un mapa del metro: las **estaciones** son puntos y las **vías** son las conexiones entre ellos. Un **graph** guarda los datos así, como puntos y conexiones. En SQL normal preguntas *"¿qué datos tiene esta fila?"*; con un grafo preguntas *"¿cómo se conecta esto con aquello y por qué camino?"*.
+> - **El problema que resuelve.** Con tablas, cada salto entre registros es un **JOIN** más. Si no sabes cuántos saltos hay (1, 2, 3…), tendrías que escribir una consulta para cada caso. El grafo te deja decir "de 1 a 3 saltos" en una sola línea.
+> - **Lo importante.** En Oracle el grafo **no es otra base de datos**: se define encima de tus tablas normales y se consulta con una sintaxis parecida a SQL.
+
+El video da una visión general de cómo funcionan los grafos en Oracle AI Database 26ai, sin cubrir todas sus funciones: cómo crear un **property graph** para consultar, analizar y visualizar mejor los datos, y en qué casos se usa.
+
+## Para qué sirven.
+
+Un grafo sirve para mostrar **relaciones** entre datos: se definen conexiones y luego se mapea cómo se relacionan. Ejemplos del video:
+- **Red de telecomunicaciones.**
+	- Ver cómo el sistema de comunicación conecta a todas las personas de distintas zonas.
+- **Transacciones bancarias.**
+	- Mapear la relación entre cuentas y transferencias para detectar patrones, por ejemplo **fraude** o clientes con más transacciones a quienes ofrecer beneficios.
+
+> [!tip] Más casos de uso con IA.
+> - **Fraude en círculo.** El dinero sale de A, pasa por B y C y regresa a A para "lavarse". En una tabla no se nota; en un grafo se ve como un ciclo.
+> - **Recomendaciones.** "Clientes que compraron lo mismo que tú también compraron…": cliente → producto → otro cliente → otro producto.
+> - **Redes sociales.** "Amigos de tus amigos" o "¿a cuántas personas de distancia estás de alguien?".
+> - **Cadena de suministro.** Si un proveedor falla, ¿qué productos y clientes se ven afectados en cadena?
+> - **Sistemas de TI.** Qué aplicaciones dependen de qué servidor o base de datos, para saber qué se cae si uno falla.
+> - **Organigramas.** Quién le reporta a quién, en varios niveles hacia arriba o hacia abajo.
+
+## Qué es un graph.
+
+Un **graph** es un modelo para representar relaciones entre puntos de datos. Tiene tres elementos:
+- **Vertices.**
+	- Los puntos que definimos para ver sus conexiones y relaciones.
+- **Edges.**
+	- Los caminos que conectan los puntos; pueden tener dirección (**directed**) o no tenerla (**undirected**).
+- **Properties.**
+	- Tanto vertices como edges pueden tener sus propias propiedades para describir mejor la relación.
+
+> [!tip] Explicación simple con IA.
+> Con el ejemplo del banco:
+> - **Vertex = una cuenta bancaria.** Sus properties serían el número de cuenta, el titular o el saldo.
+> - **Edge = una transferencia.** Sus properties serían el monto y la fecha.
+> - **Dirección = de quién a quién.** La transferencia de B a C es `B → C`; no es lo mismo que de C a B. Un edge sin dirección sería algo como "A y B son amigos", que vale para los dos lados.
+>
+> Traducido a tablas: una tabla `BANK_ACCOUNTS`, donde cada fila es un vertex, y una tabla `BANK_TRANSFERS`, donde cada fila es un edge con columnas de cuenta origen y cuenta destino. El grafo solo le dice a Oracle cómo interpretar esas tablas.
+
+## Crear el property graph.
+
+Se crea un **property graph** con un nombre (en el ejemplo, `bank_graph`) y se definen:
+- **Vertex tables.**
+	- Las tablas que se usan como vertices.
+- **Edge tables.**
+	- Las tablas que se usan como edges, junto con las referencias que indican cómo cada edge conecta a los vertices.
+
+> [!tip] Ejemplo con IA.
+> Un ejemplo de cómo se vería; es ilustrativo, así que verifica la sintaxis exacta en la documentación de Oracle (**SQL Property Graphs**):
+> ```sql
+> CREATE PROPERTY GRAPH bank_graph
+>   VERTEX TABLES (
+>     bank_accounts KEY (id)
+>       PROPERTIES (id, name, balance)
+>   )
+>   EDGE TABLES (
+>     bank_transfers KEY (txn_id)
+>       SOURCE KEY (src_acct_id) REFERENCES bank_accounts (id)
+>       DESTINATION KEY (dst_acct_id) REFERENCES bank_accounts (id)
+>       PROPERTIES (amount, txn_date)
+>   );
+> ```
+> - **SOURCE / DESTINATION.** Son las "referencias" de las que habla el video: le dicen a Oracle qué columna es el origen y cuál el destino de cada transferencia. De ahí sale la dirección de la flecha.
+> - **No se copian datos.** El grafo es como una vista: si insertas una transferencia nueva en la tabla, el grafo ya la "ve".
+
+## Consultar el graph.
+
+Después de crearlo, se consulta con un `SELECT` y el resultado se pasa a herramientas que dibujan el grafo. El código de grafos en Oracle está diseñado para parecerse a **SQL**, para que analistas y desarrolladores con experiencia lo entiendan fácil. Según el video, también hay una versión open source para la visualización.
+
+Ejemplo de la diapositiva: descubrir **movimientos indirectos de dinero** desde la cuenta **B** hasta la cuenta **E**, con un máximo de tres saltos.
+
+```sql
+SELECT *
+FROM GRAPH_TABLE (
+  bank_graph
+  MATCH (v1)-[is BANK_TRANSFERS]->{1,3} (v2)
+    WHERE v1.id = 'B'
+    AND   v2.id = 'E'
+    ONE ROW PER STEP (s, e, d)
+  COLUMNS (
+    vertex_id(s) as s_id,
+    vertex_id(d) as d_id,
+    edge_id(e)   as e_id
+  )
+);
+```
+
+Partes de la consulta:
+- **GRAPH_TABLE.**
+	- Ejecuta una consulta de patrón (**graph pattern query**) sobre un property graph.
+- **MATCH.**
+	- Define el patrón que se busca.
+	- **`( )` vertices.**
+		- Una variable entre paréntesis, como `v1`, permite usar sus propiedades en el resto de la consulta sin redefinirlo.
+	- **`-[ ]->` edge con dirección.**
+		- `-[ ]-` se usa para edges sin dirección. Aquí no se pone variable en el edge porque es una consulta de varios saltos (**multi-hop**); con un solo salto sí se podría.
+	- **`IS`.**
+		- Hace referencia a una etiqueta (**label**), en este caso `BANK_TRANSFERS`.
+	- **`{1,3}`.**
+		- Número de saltos a recorrer: de uno a tres, inclusive.
+- **WHERE.**
+	- Filtra condiciones; las propiedades se referencian con **dot notation** (`v1.id`).
+- **ONE ROW PER STEP.**
+	- Regresa una fila por cada salto del camino encontrado, lo que permite visualizar consultas multi-hop.
+- **COLUMNS.**
+	- Indica qué propiedades del grafo se pasan al `SELECT` externo.
+- **VERTEX_ID y EDGE_ID.**
+	- Funciones que identifican cada vertex y edge del resultado para mostrarlo en cualquier herramienta de visualización compatible.
+
+> [!tip] Explicación simple con IA.
+> **La consulta en español:** *"En el grafo `bank_graph`, busca caminos que salgan de la cuenta B y lleguen a la cuenta E siguiendo transferencias en su dirección, de 1 a 3 saltos. Por cada salto del camino, dame una fila con el origen (`s`), la transferencia (`e`) y el destino (`d`)."*
+>
+> **Resolviéndolo con el diagrama de la diapositiva.** Siguiendo las flechas:
+> - B → H, pero H no tiene flechas de salida: camino muerto.
+> - B → Z: camino muerto.
+> - B → C → D → E: **llega en 3 saltos**. Es el camino que encuentra la consulta.
+>
+> Con `ONE ROW PER STEP`, el resultado tendría una fila por salto:
+>
+> | Paso | s_id (origen) | e_id (transferencia) | d_id (destino) |
+> |---|---|---|---|
+> | 1 | B | B→C | C |
+> | 2 | C | C→D | D |
+> | 3 | D | D→E | E |
+>
+> Una herramienta de visualización toma esas filas y dibuja el camino resaltado.
+>
+> - **Por qué importa.** Puede que B nunca le haya transferido directo a E, pero el dinero sí le llegó pasando por C y D. Eso es justo lo que se busca en fraude o lavado de dinero.
+> - **"Hubs" o "hops".** En el audio se dice *hubs*, pero se refiere a **hops** (saltos), como dice la diapositiva. El audio también menciona saltos hacia F y H; siguiendo las flechas del diagrama, el único camino válido de B a E es B → C → D → E.
+> - **Sin grafo.** Tendrías que escribir tres consultas, una con 1 JOIN, otra con 2 y otra con 3 sobre la tabla de transferencias, y unirlas con `UNION`. `{1,3}` hace todo eso en una línea.
+
+> [!tip] Conclusión resumen con IA.
+> Para el examen:
+> - **Vocabulario.** Un **graph** tiene **vertices** (puntos), **edges** (conexiones, con o sin dirección) y **properties** en ambos.
+> - **Cómo se crea.** Con `CREATE PROPERTY GRAPH` sobre tablas existentes: unas tablas son vertices y otras edges, con referencias de origen y destino.
+> - **Cómo se consulta.** Con `SELECT … FROM GRAPH_TABLE(...)`, usando `MATCH` para el patrón, `WHERE` para filtrar, `COLUMNS` para lo que se regresa, `{n,m}` para el número de saltos, `ONE ROW PER STEP` para una fila por salto y `VERTEX_ID` / `EDGE_ID` para visualizar.
+> - **Casos típicos.** Fraude bancario, redes de telecomunicaciones, recomendaciones y redes sociales.
+>
+> Para verificar en la documentación de Oracle: esta sintaxis sigue el estándar **SQL/PGQ** (parte de SQL:2023), que Oracle soporta desde la versión 23ai. El video menciona "algoritmos analíticos" (como PageRank o shortest path) pero no los explica; suelen estar en **Oracle Graph Server / PGX**, que es aparte de las consultas SQL. Tampoco queda claro qué versión open source menciona el audio; podría ser **PGQL** o la herramienta **Graph Visualization**.

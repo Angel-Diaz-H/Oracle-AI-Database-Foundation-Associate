@@ -63,3 +63,74 @@ Sus características:
 
 > [!tip] Conclusión resumen con IA.
 > La idea central para el examen: Oracle AI Database 26ai es una **base de datos convergente**, un solo motor que soporta muchos tipos de datos y cargas de trabajo (relacional, documentos, espacial, texto, grafos, analítica, IA) y que además puede acceder a datos que viven en otros lugares, sin obligarte a moverlos. La razón de esta estrategia es la historia que cuenta el video: los datos pasaron de tablas simples a muchos tipos especializados, y tener una base distinta para cada uno complica todo. Del modelo relacional recuerda tres cosas: **constraints** para una **single source of truth**, el almacenamiento físico oculto al usuario, y las técnicas de optimización (**indexes**, paralelismo, **materialized views** y **partitions**).
+
+---
+
+# Oracle's Converged AI Database Strategy.
+
+Relacionado: [[#Oracle AI Database 26ai Converged Value.]]
+
+**Conceptos clave.**
+`Single engine`, `Natural language query`, `OLTP`, `Unstructured data`, `Vector`, `True Cache`, `GoldenGate`, `Lakehouse`, `Sharded database`, `Global catalog`, `Distributed architecture`, `NoSQL`, `Exadata`, `Private cloud`, `Public cloud`, `Multi-cloud`.
+
+> [!tip] Explicación inicial con IA.
+> Este video completa la idea del anterior: ya sabemos que hay muchos tipos de datos y cargas de trabajo; ahora se explica **cómo** Oracle los junta. La clave es separar dos cosas que suelen confundirse: **dónde viven los datos** y **por dónde se accede a ellos**. Oracle propone que el acceso pase por un solo motor, pero los datos pueden seguir en su lugar (otra base, otra nube, otro país). Es como un mesero que toma tu pedido y trae platos de varias cocinas: tú solo hablas con él.
+
+La estrategia de Oracle es que las aplicaciones accedan a todos sus tipos de datos a través de un solo motor, **Oracle AI Database 26ai**, sin importar dónde estén guardados esos datos. Juntarlo todo en una sola base simplifica mucho la administración, pero no es obligatorio: muchas empresas ya tienen estructuras existentes y no quieren moverlas, por ejemplo por temas de seguridad o de propiedad de los datos.
+
+## Un solo motor para todo.
+
+El motor maneja automáticamente el **SQL** y Oracle ofrece módulos y agentes, sobre todo para IA, que generan el código por ti a partir de una pregunta simple:
+- **Pregunta en lenguaje natural.**
+	- El usuario escribe una pregunta normal.
+- **División interna.**
+	- Por detrás, la pregunta se convierte en **SQL**, **JSON** o el formato que haga falta.
+- **Respuesta combinada.**
+	- Se extraen los distintos tipos de datos necesarios, se combinan y se regresa una sola respuesta al usuario.
+
+Así se elimina la necesidad de tener varias bases de datos y se reduce la complejidad. El motor es compatible con cualquier estructura:
+- **Workloads.**
+	- **OLTP**, IA, gráficos y análisis.
+- **Tipos de datos.**
+	- Relacionales, multimedia, espaciales, documentos, etc.
+- **Capacidades del motor.**
+	- Seguridad, **disaster recovery**, **high availability**, escalamiento, paralelismo, transacciones y consistencia de datos.
+
+Beneficios de tenerlo todo en un ambiente simplificado:
+- **Desarrollo más simple.**
+	- Escribir código de aplicaciones es más fácil, incluso para apps en celulares y otros dispositivos portátiles.
+- **Administración centralizada.**
+	- Seguridad, **patching** y la evolución futura de los datos y su estructura se manejan desde la misma base.
+- **Búsqueda simultánea.**
+	- Se puede buscar al mismo tiempo en datos relacionales, **unstructured**, **graph** y **vector**, estén en una sola base o en varias fuentes.
+- **Menos carga de cumplimiento.**
+	- Según el video, reduce alrededor de un 75% del trabajo regulatorio relacionado con el patching y la seguridad.
+- **Acceso más rápido.**
+	- La función **True Cache** acelera el acceso a datos estructurados, de grafos y documentos **JSON**.
+
+## Datos distribuidos.
+
+Los datos no tienen que estar en una sola fuente; Oracle soporta por completo la **distributed architecture**:
+- **GoldenGate.**
+	- Toma datos de distintas bases (Oracle u otras) y los junta en un **Lakehouse** para análisis, o los replica para **high availability**.
+- **Sharded database.**
+	- Si los datos están en bases Oracle, se pueden repartir en **shards** con un **global catalog** para cumplir requisitos de distribución geográfica.
+
+Con esta gestión descentralizada ya no hace falta juntar todo para tener simplicidad: los datos se usan donde están, en **private cloud**, **public cloud** o **multi-cloud**, incluyendo big data, documentos en **NoSQL**, datos en **streaming** e **IoT**.
+
+## Dónde se ejecuta.
+
+Oracle AI Database 26ai no solo corre en Oracle Cloud, corre en cualquier lugar:
+- **On-premises.**
+	- En **Oracle Exadata** (sistema de ingeniería de Oracle) o en hardware propio del cliente.
+- **Private cloud.**
+	- Instalada en la nube privada que construya el cliente.
+- **Public cloud.**
+	- **OCI**, **Azure**, **AWS** u otras.
+- **Combinación.**
+	- Cualquier mezcla de las anteriores.
+
+> [!tip] Conclusión resumen con IA.
+> Para el examen recuerda la frase central: **un solo motor para acceder a todos los datos, sin obligarte a moverlos**. Consolidar en una sola base es la opción más simple, pero Oracle también ofrece caminos para datos que se quedan donde están: **GoldenGate** (integrar y replicar entre bases, incluso de otros fabricantes) y **Sharding** (repartir datos de bases Oracle por geografía con un **global catalog**). Además, la base corre en todos lados: on-premises con **Exadata**, nube privada, nube pública (OCI, Azure, AWS) o una mezcla.
+>
+> Para verificar en la documentación de Oracle: la función que convierte lenguaje natural a SQL probablemente es **Select AI**, pero el video no la nombra. **True Cache** es un caché en memoria que se coloca delante de la base principal para quitarle carga de lectura. El dato del 75% sonó poco claro en la transcripción, así que no lo tomes como cifra exacta sin confirmarlo.

@@ -438,7 +438,7 @@ Partes de la consulta:
 # Vectors in the Oracle AI Database 26ai.
 
 **Conceptos clave.**
-`Vector`, `AI Vector Search`, `VECTOR data type`, `Vector embedding`, `VECTOR_EMBEDDING`, `ONNX`, `DBMS_VECTOR.LOAD_ONNX_MODEL`, `Semantic search`, `Structured data`, `Unstructured data`, `LLM`, `Similarity search`, `Outlier search`, `RAG`, `Vector distance`, `VECTOR_DISTANCE`, `Cosine`, `Euclidean`, `Dot product`, `Proximity search`, `FETCH APPROXIMATE`, `Vector index`, `Neighbor Partition Vector Index`, `IVF`, `K-means`, `Centroid`, `Neighbor Graph Vector Index`, `HNSW`, `TARGET ACCURACY`, `Recall`, `Transactional consistency`, `DML`.
+`Vector`, `AI Vector Search`, `VECTOR data type`, `Vector embedding`, `VECTOR_EMBEDDING`, `ONNX`, `DBMS_VECTOR.LOAD_ONNX_MODEL`, `Semantic search`, `Structured data`, `Unstructured data`, `LLM`, `Similarity search`, `Outlier search`, `RAG`, `Vector distance`, `VECTOR_DISTANCE`, `Cosine`, `Euclidean`, `Dot product`, `Proximity search`, `FETCH APPROXIMATE`, `Vector index`, `Neighbor Partition Vector Index`, `IVF`, `K-means`, `Centroid`, `Neighbor Graph Vector Index`, `HNSW`, `TARGET ACCURACY`, `Recall`, `Transactional consistency`, `DML`, `RAC`, `Exadata offload`, `Partitioning`, `Sharding`, `Sharding catalog`, `Data sovereignty`, `Remote PDB`.
 
 > [!tip] Explicación inicial con IA.
 > Un **vector** es una lista de números que representa el **significado** de algo: un texto, una imagen, un video. Imagina un mapa donde cada idea tiene coordenadas. "Perro" y "cachorro" quedan muy cerca, "gato" un poco más lejos y "factura" muy lejos.
@@ -446,7 +446,7 @@ Partes de la consulta:
 > - **Tamaño.** En el ejemplo del mapa hay 2 números (x, y), pero los embeddings reales tienen cientos o miles de números (dimensiones). La idea es la misma: cosas parecidas, vectores cercanos.
 > - **Por qué importa.** Una búsqueda normal (`LIKE '%lenta%'`) solo encuentra palabras exactas. Una búsqueda por vectores encuentra cosas que **significan** lo mismo aunque usen otras palabras ("la laptop va muy lenta" ≈ "el equipo tarda mucho en responder").
 
-Esta serie presenta **AI Vector Search**, una de las nuevas funciones de Oracle AI Database 26ai: qué es un vector, cómo se guarda con el tipo de dato **VECTOR** junto a los datos de negocio, cómo se generan y usan los **vector embeddings** para hacer búsquedas por similitud, y cómo los **vector indexes** aceleran esas búsquedas.
+Esta serie presenta **AI Vector Search**, una de las nuevas funciones de Oracle AI Database 26ai: qué es un vector, cómo se guarda con el tipo de dato **VECTOR** junto a los datos de negocio, cómo se generan y usan los **vector embeddings** para hacer búsquedas por similitud, cómo los **vector indexes** aceleran esas búsquedas y cómo escalarlas con RAC, Exadata, partitioning y sharding.
 
 ## Qué es un vector.
 
@@ -637,21 +637,64 @@ Los índices de AI Vector Search mantienen **consistencia transaccional** con la
 > - **Target accuracy en números.** `TARGET ACCURACY 90` significa que, de los 10 resultados que daría una búsqueda exacta, el índice intenta acertar en unos 9. Subirlo a 99 da resultados casi perfectos, pero gasta más y tarda más. Es una perilla entre **velocidad** y **precisión**.
 > - **Transacciones.** Si un cliente nuevo sube su foto (`INSERT`), en cuanto haces `COMMIT` ya aparece en las búsquedas por similitud, sin reconstruir el índice a mano. En sistemas con una base de vectores separada, ese "sincronizar" suele ser trabajo extra.
 
+## Diseño y rendimiento a escala.
+
+Para administrar el rendimiento de AI Vector Search con grandes volúmenes de datos, Oracle ofrece varias opciones:
+- **RAC (Real Application Clusters).**
+	- La base debe diseñarse para rendimiento; a veces funciona muy bien junto con partitioning. En búsquedas grandes, por ejemplo sobre un **Lakehouse**, se hace una búsqueda en paralelo a través de cada instancia del RAC, manteniendo la consistencia transaccional aunque se usen distintas instancias.
+- **Exadata.**
+	- En el sistema de ingeniería de Oracle, la búsqueda se descarga (**offload**) al almacenamiento **Exadata Smart Storage**, que la hace más rápida. Esto se maneja de forma transparente entre la base y Exadata.
+- **Partitioning.**
+	- Se particiona por atributos relacionales que agrupen bien los vectores, por ejemplo por **país**, e incluso se subparticiona. El vector index se crea sobre cada partición y subpartición, así que cada búsqueda revisa mucho menos datos. Es muy bueno para análisis.
+- **Sharding.**
+	- **Oracle Database Sharding** soporta por completo AI Vector Search. Es como partitioning, pero cada partición (**shard**) corre en su propia base, en distintas ubicaciones geográficas. El **sharding catalog** enruta las consultas y administra las operaciones.
+	- Cada shard busca solo en su subconjunto de datos, lo que da velocidad, escalabilidad y cumplimiento de **soberanía de datos** (dónde deben residir por reglas de negocio). Los índices son independientes por shard: cada uno genera sus propios vectores e índices, sin una vista global que administrar.
+- **Diseño distribuido con PDBs.**
+	- Además de sharding, se puede distribuir con **application PDBs** o con **PDBs remotas** accedidas desde un solo lugar mediante **dblink**.
+
+Como los vectores viven en Oracle Database, la **seguridad** de la base también los protege.
+
+> [!tip] Explicación simple con IA.
+> - **RAC = varias cocinas trabajando el mismo pedido.** Varios servidores (instancias) atacan la misma base al mismo tiempo, y la búsqueda se reparte entre ellos.
+> - **Exadata offload = el almacén ya te entrega filtrado.** En lugar de subir todos los datos al servidor para compararlos, el propio almacenamiento hace parte del trabajo y solo regresa lo relevante.
+> - **Partitioning = cajones por país.** Si un cliente de México busca incidentes parecidos, Oracle solo abre el cajón de México y su índice. No compara contra los vectores de Japón.
+> - **Sharding = cajones en edificios distintos.** Las particiones están en bases separadas, incluso en otros países. Ayuda cuando la ley exige que los datos de clientes europeos se queden en Europa.
+> - **Cómo elegir:**
+> 	- **Partitioning.** Una base muy grande que quieres "cortar" para buscar menos.
+> 	- **RAC.** Más potencia de cómputo sobre la misma base.
+> 	- **Sharding.** Datos repartidos por geografía o por escala extrema.
+> 	- **Exadata.** Una capa extra de rendimiento en el hardware.
+
+## AI Vector Search highlights.
+
+Resumen de la diapositiva final:
+- **Generate.**
+	- Generar vector embeddings con el modelo de IA que elijas.
+- **Store.**
+	- Guardar los vectores en columnas de tablas con el nuevo tipo de dato **VECTOR**.
+- **Index.**
+	- Crear **approximate vector indexes** sobre las columnas VECTOR.
+- **Search.**
+	- Hacer búsquedas aproximadas de forma eficiente usando los vector indexes y calculando la distancia con SQL.
+- **Integration.**
+	- Todo viene integrado en Oracle AI Database 26ai, junto con muchas otras funciones, para formar un sistema de IA completo para el negocio.
+
 > [!tip] Conclusión resumen con IA.
-> Para el examen:
+> Para el examen, memoriza el flujo **Generate → Store → Index → Search → Integration** y qué va en cada paso:
 > - **Vector.** Lista de números que representa el **significado** de un dato.
-> - **Embedding.** El vector que genera un **embedding model** a partir de texto, imágenes o video.
-> - **Dónde se guarda.** En columnas de tipo **VECTOR**, junto a los datos de negocio.
-> - **Cómo se generan.** Dentro de la base con **VECTOR_EMBEDDING** (importando un modelo **ONNX** con `DBMS_VECTOR.LOAD_ONNX_MODEL`), o fuera y luego se importan.
+> - **Generate.** Un **embedding model** genera el vector a partir de texto, imágenes o video. Puede hacerse dentro de la base con **VECTOR_EMBEDDING** (importando un modelo **ONNX** con `DBMS_VECTOR.LOAD_ONNX_MODEL`) o fuera, para luego importar los vectores.
+> - **Store.** En columnas de tipo **VECTOR**, junto a los datos de negocio.
 > - **Para qué se usa.** **AI Vector Search** permite **similarity search**, **outlier search** y **RAG**.
 > - **Cómo se mide.** Con `VECTOR_DISTANCE`, usando métricas como **COSINE** (default), **EUCLIDEAN** y **DOT**: entre más cerca, más parecidos.
-> - **Cómo se consulta.** SQL normal: `WHERE` para los filtros de negocio, `ORDER BY VECTOR_DISTANCE(...)` y `FETCH APPROXIMATE FIRST n ROWS ONLY`.
-> - **Índices.** Cambian un poco de precisión por mucha velocidad:
+> - **Search.** SQL normal: `WHERE` para los filtros de negocio, `ORDER BY VECTOR_DISTANCE(...)` y `FETCH APPROXIMATE FIRST n ROWS ONLY`.
+> - **Index.** Cambian un poco de precisión por mucha velocidad:
 > 	- **Neighbor Graph (HNSW).** En memoria, por capas, el más rápido y preciso.
 > 	- **Neighbor Partition (IVF).** Clusters con K-means, revisa solo las particiones más cercanas, escala sin límite.
 > - **Ajuste y consistencia.** `TARGET ACCURACY` fija la precisión en porcentaje, y los índices se mantienen consistentes con el DML.
+> - **Escala.** **RAC** (búsqueda en paralelo entre instancias), **Exadata** (offload al almacenamiento), **partitioning** (un índice por partición, por ejemplo por país) y **sharding** (índices locales por shard, sin vista global; útil para soberanía de datos).
 >
 > Para verificar en la documentación de Oracle:
 > - **Nombres de las métricas.** En `VECTOR_DISTANCE` se usa `COSINE`, pero la diapositiva del índice dice `COSINE_SIMILARITY`. Confirma también si existen `DOT`, `EUCLIDEAN_SQUARED`, `MANHATTAN` o `JACCARD`.
 > - **Memoria del índice graph.** Dónde se reserva la memoria para el índice graph (parece ser el **vector memory pool**).
 > - **Consistencia del índice graph.** Cómo mantiene la consistencia transaccional internamente.
+> - **Partitioning con cada tipo de índice.** Qué tipo de vector index soporta índices locales por partición (en general se asocia más con Neighbor Partition / IVF).

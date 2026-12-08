@@ -432,3 +432,100 @@ Partes de la consulta:
 > - **Casos típicos.** Fraude bancario, redes de telecomunicaciones, recomendaciones y redes sociales.
 >
 > Para verificar en la documentación de Oracle: esta sintaxis sigue el estándar **SQL/PGQ** (parte de SQL:2023), que Oracle soporta desde la versión 23ai. El video menciona "algoritmos analíticos" (como PageRank o shortest path) pero no los explica; suelen estar en **Oracle Graph Server / PGX**, que es aparte de las consultas SQL. Tampoco queda claro qué versión open source menciona el audio; podría ser **PGQL** o la herramienta **Graph Visualization**.
+
+---
+
+# Vectors in the Oracle AI Database 26ai.
+
+**Conceptos clave.**
+`Vector`, `AI Vector Search`, `VECTOR data type`, `Vector embedding`, `Semantic search`, `Structured data`, `Unstructured data`, `LLM`, `Similarity search`, `Outlier search`, `RAG`, `Vector distance`, `VECTOR_DISTANCE`, `Cosine`, `Euclidean`, `Dot product`, `Proximity search`.
+
+> [!tip] Explicación inicial con IA.
+> Un **vector** es una lista de números que representa el **significado** de algo: un texto, una imagen, un video. Imagina un mapa donde cada idea tiene coordenadas. "Perro" y "cachorro" quedan muy cerca, "gato" un poco más lejos y "factura" muy lejos.
+> - **Quién genera los números.** Un **embedding model** (un modelo de IA) lee el texto o la imagen y devuelve el vector. Ese vector es el **vector embedding**.
+> - **Tamaño.** En el ejemplo del mapa hay 2 números (x, y), pero los embeddings reales tienen cientos o miles de números (dimensiones). La idea es la misma: cosas parecidas, vectores cercanos.
+> - **Por qué importa.** Una búsqueda normal (`LIKE '%lenta%'`) solo encuentra palabras exactas. Una búsqueda por vectores encuentra cosas que **significan** lo mismo aunque usen otras palabras ("la laptop va muy lenta" ≈ "el equipo tarda mucho en responder").
+
+El video presenta **AI Vector Search**, una de las nuevas funciones de Oracle AI Database 26ai: qué es un vector, cómo se guarda con el tipo de dato **VECTOR** junto a los datos de negocio y cómo se generan y usan los **vector embeddings** para hacer búsquedas por similitud.
+
+## Qué es un vector.
+
+Un **vector** es un conjunto de números y es una parte fundamental de las aplicaciones de IA que buscan similitudes. Funciona como los vectores matemáticos que ya conocemos, por ejemplo uno geográfico con latitud y longitud, o uno en una gráfica que indica distancia y dirección entre dos puntos. Los vectores de IA hacen lo mismo: traducen los datos a números que representan su **significado**.
+
+Con ellos se pueden describir documentos, imágenes y videos:
+- **Documentos.**
+	- El vector guarda el significado del documento.
+- **Imágenes.**
+	- Describir la foto no basta. Con dos fotos del mismo perro, una triste y otra feliz, importa también el contenido semántico (**semantic content**).
+
+Oracle AI Database 26ai tiene funciones integradas para **generar** vectores y **usarlos** en búsquedas por similitud. Los guarda de forma nativa al lado de los datos de negocio, para apoyar pronósticos y otras operaciones.
+
+Ejemplos del video:
+- **Reporte de incidente.**
+	- Un reporte de soporte de una laptop con producto, severidad, síntomas, estatus y sistema operativo se representa como vector. Así se buscan incidentes similares y se acota el resultado con condiciones, por ejemplo un producto o un síntoma específico.
+- **Fotografía.**
+	- En lugar de describirla por sus pixeles y colores, se describe por su significado: un abeto Douglas, un puente al fondo, un río bajo el puente, un excursionista y el sendero. Otras fotos con vectores parecidos muestran escenas o actividades parecidas.
+
+> [!tip] Explicación simple con IA.
+> - **Lo valioso es "al lado de los datos de negocio".** Puedes mezclar en una sola consulta SQL la búsqueda por significado con filtros normales, por ejemplo *"incidentes parecidos a este, pero solo de laptops modelo X con Windows"*. Sin esto, tendrías una base de vectores aparte y otra base relacional, y juntar ambas te tocaría en el código.
+> - **Ejemplo ilustrativo** (la sintaxis probablemente se ve en la parte 2; verifícala en la documentación de Oracle):
+>
+> ```sql
+> SELECT incident_id, summary
+> FROM   incidents
+> WHERE  product = 'Laptop X'
+> ORDER  BY VECTOR_DISTANCE(embedding, :mi_incidente, COSINE)
+> FETCH  FIRST 5 ROWS ONLY;
+> ```
+>
+> En español: *"de los incidentes de la Laptop X, ordénalos del más parecido al menos parecido a mi incidente y dame los 5 primeros"*.
+
+## AI Vector Search.
+
+**AI Vector Search** entiende la **semántica** de un elemento, no solo cómo está escrito: no traduce palabra por palabra, sino que entiende qué se describe en todo el texto, imagen, video o dato de negocio. Combina la búsqueda en datos **estructurados** (los que viven en tablas y esquemas) con datos **no estructurados**, y se apoya en **large language models** (**LLM**) para que las aplicaciones interactúen con los usuarios en lenguaje natural.
+
+Tipos de búsqueda que soporta:
+- **Similarity search.**
+	- Encuentra datos muy parecidos entre sí.
+- **Outlier search.**
+	- Encuentra elementos fuera de lo normal, que no están cerca de ninguna tendencia o grupo (**cluster**) de puntos.
+- **RAG (Retrieval Augmented Generation).**
+	- Combina un LLM con los datos de negocio para que las respuestas de las aplicaciones sean más realistas e interactivas.
+
+> [!tip] Casos de uso con IA.
+> - **Similarity search.** "Productos parecidos a este", "currículums parecidos a esta vacante", "tickets de soporte ya resueltos parecidos a este nuevo".
+> - **Outlier search.** Una transacción que no se parece a las compras normales de un cliente (posible fraude), o la lectura de un sensor que se sale del patrón (posible falla).
+> - **RAG.** Un chatbot que responde con los manuales de tu empresa. Funciona en tres pasos:
+> 	1. Convierte la pregunta en vector.
+> 	2. Busca los fragmentos de documentos más parecidos.
+> 	3. Se los da al LLM junto con la pregunta para que responda con **tus** datos y no invente.
+
+## Vector distance.
+
+La **vector distance** es un valor calculado que indica qué tan cerca están dos vectores. Oracle tiene la función **VECTOR_DISTANCE**, que recibe dos vectores y la métrica con la que se calcula la distancia:
+- **Cosine.**
+	- Es la métrica por defecto.
+- **Euclidean.**
+	- Otra de las opciones.
+- **Dot product.**
+	- Otra de las opciones; hay más, para elegir la que mejor represente el conjunto de datos.
+
+Con las distancias calculadas se hace una **proximity search** para encontrar los vectores más cercanos. En el ejemplo de la diapositiva **Vector Similarity Search**, los incidentes de laptops lentas quedan juntos (**similar**) y el de un monitor que parpadea queda lejos (**not as similar**). Los puntos cercanos son problemas parecidos; los lejanos tienen más desviación respecto a los demás.
+
+> [!tip] Explicación simple con IA.
+> Con dos vectores sencillos, `A = [1, 1]` y `B = [2, 2]`:
+> - **Euclidean.** Es la distancia en línea recta, como medir con regla; aquí da ≈ 1.41, porque B está "más lejos" del origen.
+> - **Cosine.** Mide si apuntan en la **misma dirección**, sin importar el largo; aquí la distancia es 0, porque apuntan exactamente igual. Por eso es buena para texto: un párrafo corto y uno largo sobre el mismo tema "apuntan" igual.
+> - **Dot product.** Combina dirección y tamaño; se usa mucho cuando el modelo de embeddings lo recomienda.
+>
+> **Regla práctica:** usa la métrica que recomiende el modelo de embeddings con el que generaste los vectores. Si no sabes, **cosine** es la más común para texto, y por eso es la default.
+
+> [!tip] Conclusión resumen con IA.
+> Para el examen:
+> - **Vector.** Lista de números que representa el **significado** de un dato.
+> - **Embedding.** El vector que genera un **embedding model** a partir de texto, imágenes o video.
+> - **Dónde se guarda.** En Oracle AI Database 26ai, en columnas de tipo **VECTOR**, junto a los datos de negocio.
+> - **Para qué se usa.** **AI Vector Search** permite **similarity search**, **outlier search** y **RAG**.
+> - **Cómo se mide.** La cercanía se calcula con `VECTOR_DISTANCE`, con métricas como **COSINE** (default), **EUCLIDEAN** y **DOT**: entre más cerca, más parecidos.
+>
+> Para verificar en la documentación de Oracle: el nombre exacto de cada métrica en SQL (por ejemplo `DOT` o `EUCLIDEAN_SQUARED`) y si hay otras como `MANHATTAN`, `HAMMING` o `JACCARD`.

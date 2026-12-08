@@ -438,7 +438,7 @@ Partes de la consulta:
 # Vectors in the Oracle AI Database 26ai.
 
 **Conceptos clave.**
-`Vector`, `AI Vector Search`, `VECTOR data type`, `Vector embedding`, `Semantic search`, `Structured data`, `Unstructured data`, `LLM`, `Similarity search`, `Outlier search`, `RAG`, `Vector distance`, `VECTOR_DISTANCE`, `Cosine`, `Euclidean`, `Dot product`, `Proximity search`.
+`Vector`, `AI Vector Search`, `VECTOR data type`, `Vector embedding`, `VECTOR_EMBEDDING`, `ONNX`, `DBMS_VECTOR.LOAD_ONNX_MODEL`, `Semantic search`, `Structured data`, `Unstructured data`, `LLM`, `Similarity search`, `Outlier search`, `RAG`, `Vector distance`, `VECTOR_DISTANCE`, `Cosine`, `Euclidean`, `Dot product`, `Proximity search`, `FETCH APPROXIMATE`, `Vector index`, `Neighbor Partition Vector Index`, `IVF`, `K-means`, `Centroid`, `Neighbor Graph Vector Index`, `HNSW`, `TARGET ACCURACY`, `Recall`, `Transactional consistency`, `DML`.
 
 > [!tip] Explicación inicial con IA.
 > Un **vector** es una lista de números que representa el **significado** de algo: un texto, una imagen, un video. Imagina un mapa donde cada idea tiene coordenadas. "Perro" y "cachorro" quedan muy cerca, "gato" un poco más lejos y "factura" muy lejos.
@@ -446,7 +446,7 @@ Partes de la consulta:
 > - **Tamaño.** En el ejemplo del mapa hay 2 números (x, y), pero los embeddings reales tienen cientos o miles de números (dimensiones). La idea es la misma: cosas parecidas, vectores cercanos.
 > - **Por qué importa.** Una búsqueda normal (`LIKE '%lenta%'`) solo encuentra palabras exactas. Una búsqueda por vectores encuentra cosas que **significan** lo mismo aunque usen otras palabras ("la laptop va muy lenta" ≈ "el equipo tarda mucho en responder").
 
-El video presenta **AI Vector Search**, una de las nuevas funciones de Oracle AI Database 26ai: qué es un vector, cómo se guarda con el tipo de dato **VECTOR** junto a los datos de negocio y cómo se generan y usan los **vector embeddings** para hacer búsquedas por similitud.
+Esta serie presenta **AI Vector Search**, una de las nuevas funciones de Oracle AI Database 26ai: qué es un vector, cómo se guarda con el tipo de dato **VECTOR** junto a los datos de negocio, cómo se generan y usan los **vector embeddings** para hacer búsquedas por similitud, y cómo los **vector indexes** aceleran esas búsquedas.
 
 ## Qué es un vector.
 
@@ -468,17 +468,40 @@ Ejemplos del video:
 
 > [!tip] Explicación simple con IA.
 > - **Lo valioso es "al lado de los datos de negocio".** Puedes mezclar en una sola consulta SQL la búsqueda por significado con filtros normales, por ejemplo *"incidentes parecidos a este, pero solo de laptops modelo X con Windows"*. Sin esto, tendrías una base de vectores aparte y otra base relacional, y juntar ambas te tocaría en el código.
-> - **Ejemplo ilustrativo** (la sintaxis probablemente se ve en la parte 2; verifícala en la documentación de Oracle):
+> - **Ejemplo.** La consulta real del curso está en [[#Consulta con AI Vector Search.]].
+
+## VECTOR data type y embeddings.
+
+El tipo de dato **VECTOR** guarda los vectores de IA al lado de los datos de negocio. Una vez dentro de la base, ella misma administra la búsqueda por similitud de forma muy rápida, y se pueden agregar índices para mejorar el rendimiento.
+
+Hay dos caminos para tener los vectores:
+- **Generarlos dentro de la base.**
+	- Con la función **VECTOR_EMBEDDING**, que crea una representación matemática del significado del contenido: un documento, una imagen, un video o datos relacionales de las tablas.
+- **Traerlos de fuera.**
+	- Si el embedding ya se generó en otro sistema, se puede importar. El video menciona **DBMS_VECTOR.LOAD_ONNX_MODEL** para cargar el modelo de embeddings a la base indicando su estructura.
+
+Con los vectores en la base, los desarrolladores pueden hacer búsquedas por similitud sobre datos de negocio estructurados (relacionados con otras tablas) o no estructurados (videos, imágenes).
+
+> [!tip] Explicación simple con IA.
+> El audio mezcla un poco dos cosas distintas que conviene separar:
+> - **Traer vectores ya hechos.** Generaste los vectores con otro sistema (por ejemplo, un servicio de IA en la nube) y solo insertas los números en una columna `VECTOR`.
+> - **Traer el modelo.** Cargas un **embedding model** en formato **ONNX** (un formato estándar para guardar modelos de IA) con `DBMS_VECTOR.LOAD_ONNX_MODEL`. Desde ahí, la base genera los vectores ella misma con `VECTOR_EMBEDDING`, sin mandar tus datos a ningún servicio externo.
+>
+> Ejemplo ilustrativo (verifica la sintaxis en la documentación de Oracle):
 >
 > ```sql
-> SELECT incident_id, summary
-> FROM   incidents
-> WHERE  product = 'Laptop X'
-> ORDER  BY VECTOR_DISTANCE(embedding, :mi_incidente, COSINE)
-> FETCH  FIRST 5 ROWS ONLY;
-> ```
+> -- Columna VECTOR junto a datos normales
+> CREATE TABLE support_incidents (
+>   incident_id     NUMBER PRIMARY KEY,
+>   description     VARCHAR2(4000),
+>   state_id        NUMBER,
+>   incident_vector VECTOR
+> );
 >
-> En español: *"de los incidentes de la Laptop X, ordénalos del más parecido al menos parecido a mi incidente y dame los 5 primeros"*.
+> -- Generar el vector dentro de la base con un modelo ONNX ya cargado
+> SELECT VECTOR_EMBEDDING(mi_modelo USING 'La laptop se reinicia sola' AS data)
+> FROM dual;
+> ```
 
 ## AI Vector Search.
 
@@ -520,12 +543,115 @@ Con las distancias calculadas se hace una **proximity search** para encontrar lo
 >
 > **Regla práctica:** usa la métrica que recomiende el modelo de embeddings con el que generaste los vectores. Si no sabes, **cosine** es la más común para texto, y por eso es la default.
 
+## Consulta con AI Vector Search.
+
+AI Vector Search permite combinar en una consulta la búsqueda en datos de negocio con la búsqueda en datos no estructurados. Ejemplo de la diapositiva: encontrar los **10 incidentes de soporte más parecidos** a uno de severidad 1, pero solo de clientes que viven en Georgia (GA). El incidente buscado es de una **Laptop Gen 32**: severidad 1, reinicio espontáneo, resuelto, con la actualización 42 del sistema operativo aplicada.
+
+```sql
+SELECT ...
+FROM   Support_Incidents SI
+WHERE  SI.state_id IN (SELECT state_id FROM state
+                       WHERE  state_id = :state)
+ORDER BY VECTOR_DISTANCE(incident_vector, :search_vector)
+FETCH APPROXIMATE FIRST 10 ROWS ONLY;
+```
+
+Partes de la consulta:
+- **WHERE.**
+	- Limita el conjunto de datos con condiciones normales, en este caso el estado. En las aplicaciones se usan variables (`:state`) para reutilizar la misma consulta.
+- **VECTOR_DISTANCE.**
+	- Calcula la distancia entre el vector de cada incidente y el vector que se busca (`:search_vector`).
+- **FETCH APPROXIMATE.**
+	- Se agrega al `FETCH` para hacer una búsqueda por similitud aproximada y traer los vectores más cercanos.
+
+La sintaxis se diseñó para parecerse a SQL con funciones integradas, así que los desarrolladores no tienen que aprender un lenguaje nuevo.
+
+> [!tip] Explicación simple con IA.
+> - **La consulta en español.** *"De los incidentes de clientes de este estado, ordénalos del más parecido al menos parecido a mi incidente y dame los 10 primeros, rápido aunque no sea 100% exacto."*
+> - **`:search_vector`.** Es el vector (embedding) del incidente de la Laptop Gen 32. No es "severidad = 1" como filtro, sino el significado completo del incidente.
+> - **Sin métrica.** `VECTOR_DISTANCE` no indica la métrica, así que usa la default, **COSINE**.
+> - **Detalles de la diapositiva.** Tiene una coma de más después de `SI` (la quité aquí). Además, la subconsulta de `state` equivale a `SI.state_id = :state`; probablemente en la versión real filtra por el nombre del estado ("GA").
+> - **`APPROXIMATE`.** Es lo que le permite a Oracle usar un **vector index**. Sin esa palabra hace una búsqueda exacta, comparando contra todas las filas.
+
+## Vector indexes.
+
+Un **vector index** es un índice creado sobre los vectores para hacer búsquedas por similitud mucho más rápidas, porque los vectores pueden representar una cantidad enorme de datos. Lo que aportan:
+- **Búsqueda por similitud muy rápida.**
+	- Es su función principal.
+- **Hybrid search.**
+	- Según la estructura del índice, la búsqueda se hace en memoria o por particiones.
+- **RAG y LLM.**
+	- Se integran con large language models y los datos de negocio.
+- **Control de rendimiento.**
+	- Son configurables, incluso con particionamiento: los vectores parecidos quedan en la misma partición y solo se busca en el índice más pequeño de esa partición.
+
+### Approximate vector indexes.
+
+Una **búsqueda exacta** de los top-K resultados es 100% precisa pero muy lenta. Los nuevos vector indexes sacrifican un poco de precisión a cambio de hasta **100x más velocidad**. Hay dos tipos:
+- **Neighbor Partition Vector Index.**
+	- Índice basado en particiones (por ejemplo, **IVF_FLAT**): los vectores se agrupan en particiones de tabla según su similitud y se crea un índice por partición. Escala a cualquier tamaño de datos (**scale-out**).
+- **Neighbor Graph Vector Index.**
+	- Índice basado en grafos (por ejemplo, **HNSW**): los vertices son vectores y los edges entre ellos representan similitud. Vive solo en memoria (**in-memory only**) y es el más rápido y preciso; se le considera el *"B+ tree index for vectors"*.
+
+**Búsqueda con Neighbor Partition** (ejemplo de la diapositiva con datos en 2 dimensiones):
+1. Se agrupan los vectores en particiones con el algoritmo **K-means** de **OML** (Oracle Machine Learning), con **K = 5**.
+2. Se calcula la distancia del vector buscado (**query vector**) al centro (**centroid**) de cada partición.
+3. Se identifican las dos particiones más cercanas.
+4. Se calcula la distancia del vector buscado a todos los puntos de esas dos particiones (#1 y #3) para obtener los 5 más cercanos.
+
+**Neighbor Graph (multi-layer in-memory graph index):**
+- **Construcción.**
+	- La capa más baja (**layer 0**) tiene todos los vectores; cada capa superior tiene cada vez menos, y los vectores se conectan por similitud.
+- **Búsqueda.**
+	- Empieza en la capa de arriba desde un **entry point**; encuentra el vecino más cercano siguiendo las conexiones de salida y baja a la siguiente capa. Repite hasta la capa 0, donde busca los puntos más cercanos y regresa los **top K** que pidió la consulta.
+
+> [!tip] Explicación simple con IA.
+> - **Por qué hace falta un índice.** Sin índice, para encontrar los 10 incidentes más parecidos Oracle tiene que medir la distancia contra **todas** las filas (fuerza bruta). Con millones de filas y vectores de cientos de números, eso es lentísimo.
+> - **Neighbor Partition = biblioteca por secciones.** Primero decides qué 2 secciones se parecen más a lo que buscas (centroids) y solo revisas esos estantes. Es rápido, pero si el libro ideal estaba en una tercera sección, no lo ves. Por eso es **aproximado**.
+> - **Neighbor Graph = Google Maps con zoom.** Arriba ves pocas ciudades (capa 3) y das saltos grandes; haces zoom a avenidas (capas 2 y 1) y al final a calles (capa 0, todos los puntos). Llegas rápido al lugar correcto sin revisar cada calle del país.
+> - **Cuál usar.** Si los vectores caben en memoria, **Neighbor Graph** (más rápido y preciso). Si son demasiados, **Neighbor Partition**, que vive en disco y escala sin límite.
+
+### Crear un vector index.
+
+```sql
+CREATE VECTOR INDEX photo_idx ON Customer(photo_vector)
+ORGANIZATION [INMEMORY NEIGHBOR GRAPH | NEIGHBOR PARTITIONS]
+DISTANCE EUCLIDEAN | COSINE_SIMILARITY | HAMMING ...
+TARGET ACCURACY [<percent> | <Low Level Parameters such as efConstruction, nClusters, etc>]
+```
+
+Partes de la sentencia:
+- **ORGANIZATION.**
+	- Si los datos caben en memoria, se usa **INMEMORY NEIGHBOR GRAPH**; si no, **NEIGHBOR PARTITIONS**.
+- **DISTANCE.**
+	- Métrica con la que se calcula la distancia entre vectores.
+- **TARGET ACCURACY.**
+	- Precisión por defecto (**recall**) cuando se usa el índice. Es más fácil indicar un porcentaje que los parámetros del algoritmo: una calibración continua traduce ese porcentaje a parámetros de bajo nivel. Los especialistas pueden indicar esos parámetros directamente (por ejemplo `efConstruction` o `nClusters`).
+	- A mayor precisión, más consumo de recursos y búsquedas un poco más lentas.
+
+### Transacciones.
+
+Los índices de AI Vector Search mantienen **consistencia transaccional** con la actividad **DML**: cuando se inserta, actualiza o borra un vector en la tabla, los índices se actualizan por detrás, sean de tipo partition o graph. Así las búsquedas siempre reflejan los datos actuales.
+
+> [!tip] Explicación simple con IA.
+> - **Target accuracy en números.** `TARGET ACCURACY 90` significa que, de los 10 resultados que daría una búsqueda exacta, el índice intenta acertar en unos 9. Subirlo a 99 da resultados casi perfectos, pero gasta más y tarda más. Es una perilla entre **velocidad** y **precisión**.
+> - **Transacciones.** Si un cliente nuevo sube su foto (`INSERT`), en cuanto haces `COMMIT` ya aparece en las búsquedas por similitud, sin reconstruir el índice a mano. En sistemas con una base de vectores separada, ese "sincronizar" suele ser trabajo extra.
+
 > [!tip] Conclusión resumen con IA.
 > Para el examen:
 > - **Vector.** Lista de números que representa el **significado** de un dato.
 > - **Embedding.** El vector que genera un **embedding model** a partir de texto, imágenes o video.
-> - **Dónde se guarda.** En Oracle AI Database 26ai, en columnas de tipo **VECTOR**, junto a los datos de negocio.
+> - **Dónde se guarda.** En columnas de tipo **VECTOR**, junto a los datos de negocio.
+> - **Cómo se generan.** Dentro de la base con **VECTOR_EMBEDDING** (importando un modelo **ONNX** con `DBMS_VECTOR.LOAD_ONNX_MODEL`), o fuera y luego se importan.
 > - **Para qué se usa.** **AI Vector Search** permite **similarity search**, **outlier search** y **RAG**.
-> - **Cómo se mide.** La cercanía se calcula con `VECTOR_DISTANCE`, con métricas como **COSINE** (default), **EUCLIDEAN** y **DOT**: entre más cerca, más parecidos.
+> - **Cómo se mide.** Con `VECTOR_DISTANCE`, usando métricas como **COSINE** (default), **EUCLIDEAN** y **DOT**: entre más cerca, más parecidos.
+> - **Cómo se consulta.** SQL normal: `WHERE` para los filtros de negocio, `ORDER BY VECTOR_DISTANCE(...)` y `FETCH APPROXIMATE FIRST n ROWS ONLY`.
+> - **Índices.** Cambian un poco de precisión por mucha velocidad:
+> 	- **Neighbor Graph (HNSW).** En memoria, por capas, el más rápido y preciso.
+> 	- **Neighbor Partition (IVF).** Clusters con K-means, revisa solo las particiones más cercanas, escala sin límite.
+> - **Ajuste y consistencia.** `TARGET ACCURACY` fija la precisión en porcentaje, y los índices se mantienen consistentes con el DML.
 >
-> Para verificar en la documentación de Oracle: el nombre exacto de cada métrica en SQL (por ejemplo `DOT` o `EUCLIDEAN_SQUARED`) y si hay otras como `MANHATTAN`, `HAMMING` o `JACCARD`.
+> Para verificar en la documentación de Oracle:
+> - **Nombres de las métricas.** En `VECTOR_DISTANCE` se usa `COSINE`, pero la diapositiva del índice dice `COSINE_SIMILARITY`. Confirma también si existen `DOT`, `EUCLIDEAN_SQUARED`, `MANHATTAN` o `JACCARD`.
+> - **Memoria del índice graph.** Dónde se reserva la memoria para el índice graph (parece ser el **vector memory pool**).
+> - **Consistencia del índice graph.** Cómo mantiene la consistencia transaccional internamente.
